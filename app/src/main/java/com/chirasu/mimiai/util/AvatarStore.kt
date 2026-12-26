@@ -7,6 +7,22 @@ import java.io.File
 import java.util.UUID
 
 object AvatarStore {
+    @Volatile
+    private var cachedRosterAssets: Set<String>? = null
+
+    /** Checks once whether `assets/roster_portraits/<id>.webp` is bundled in this APK. */
+    fun hasRosterPortrait(context: Context, id: String): Boolean {
+        val clean = id.trim().lowercase()
+        if (clean.isBlank()) return false
+        val set = cachedRosterAssets ?: runCatching {
+            context.assets.list("roster_portraits")
+                ?.map { it.removeSuffix(".webp").lowercase() }
+                ?.toSet()
+                .orEmpty()
+        }.getOrDefault(emptySet()).also { cachedRosterAssets = it }
+        return clean in set
+    }
+
     fun model(context: Context, ref: String?): Any? = when {
         ref.isNullOrBlank() -> null
         ref == "res:mimi_avatar" -> R.drawable.mimi_avatar
@@ -15,7 +31,16 @@ object AvatarStore {
         ref == "res:yui_secretary" -> R.drawable.yui_secretary
         ref == "res:aoi_avatar" -> R.drawable.aoi_avatar
         ref == "res:aoi_veil" -> R.drawable.aoi_veil
-        ref.startsWith("resident:") -> null
+        ref.startsWith("roster:") -> {
+            val id = ref.removePrefix("roster:").trim().lowercase()
+            if (hasRosterPortrait(context, id)) Uri.parse("file:///android_asset/roster_portraits/$id.webp")
+            else null
+        }
+        ref.startsWith("resident:") -> {
+            val id = ref.removePrefix("resident:").trim().lowercase()
+            if (hasRosterPortrait(context, id)) Uri.parse("file:///android_asset/roster_portraits/$id.webp")
+            else null
+        }
         ref.startsWith("file:") -> File(context.filesDir, "avatars/${ref.removePrefix("file:")}")
         else -> ref
     }

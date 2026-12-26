@@ -131,4 +131,60 @@ class OverseerBridgeEngineTest {
         assertEquals("assistant", tessaSeesSelf.role)
         assertEquals("Running cool at 54C!", tessaSeesSelf.content)
     }
+
+    @Test
+    fun universeRosterJsonParsesAllFactionsAndMaterializesCleanly() {
+        val sampleJson = """
+            {
+              "version": 1,
+              "characters": [
+                {
+                  "id": "neptonius",
+                  "name": "Neptonius",
+                  "fullName": "Neptonius",
+                  "designation": "A-001",
+                  "faction": "NULL_ORDER",
+                  "hostname": "demo-pi5",
+                  "role": "Abyssal Warlord",
+                  "tagline": "Regal pillar of the Null Order",
+                  "avatarRef": "roster:neptonius",
+                  "primaryHex": "#29B6F6",
+                  "secondaryHex": "#B3E5FC",
+                  "accentHex": "#FF5252",
+                  "backgroundHex": "#09131C",
+                  "surfaceHex": "#122231",
+                  "temperature": 0.74,
+                  "sortOrder": 133,
+                  "corePrompt": "You are Neptonius (A-001)."
+                },
+                {
+                  "id": "ilya",
+                  "name": "Ilya",
+                  "fullName": "Ilya",
+                  "designation": "A-008",
+                  "faction": "NULL_ORDER",
+                  "hostname": "demo-pi5",
+                  "role": "Adaptive Tactician",
+                  "tagline": "Restless Haven",
+                  "avatarRef": "roster:ilya",
+                  "primaryHex": "#FF9800",
+                  "secondaryHex": "#FFE0B2",
+                  "accentHex": "#CFD8DC",
+                  "backgroundHex": "#14110E",
+                  "surfaceHex": "#231E18",
+                  "temperature": 0.74,
+                  "sortOrder": 140,
+                  "corePrompt": "You are Ilya (A-008)."
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = com.chirasu.mimiai.data.ChirasuCardDeck.parseRosterJson(sampleJson)
+        assertEquals(2, parsed.size)
+        assertEquals("Null Order", parsed[0].factionLabel)
+        val entity = com.chirasu.mimiai.data.ChirasuCardDeck.materializeRosterCard(parsed[1])
+        assertEquals("chirasu_ilya", entity.id)
+        assertEquals("roster:ilya", entity.avatarRef)
+        assertEquals("#FF9800", entity.primaryHex)
+    }
 }

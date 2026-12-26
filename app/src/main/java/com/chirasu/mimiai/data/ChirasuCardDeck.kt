@@ -25,6 +25,142 @@ object ChirasuCardDeck {
         val accentHex: String = "#B388FF",
     )
 
+    /**
+     * Full canon character entry loaded lazily from `assets/chirasu_roster.json` (covering all
+     * CHIRASU Operatives, Null Order Core Artifacts A-001..A-008, and ISO / Extended Cast).
+     */
+    data class RosterCard(
+        val id: String,
+        val name: String,
+        val fullName: String,
+        val designation: String,
+        val faction: String, // "CHIRASU", "NULL_ORDER", "ISO"
+        val hostname: String,
+        val role: String,
+        val tagline: String,
+        val avatarRef: String,
+        val primaryHex: String,
+        val secondaryHex: String,
+        val accentHex: String,
+        val backgroundHex: String,
+        val surfaceHex: String,
+        val temperature: Double = 0.72,
+        val sortOrder: Int = 100,
+        val corePrompt: String,
+    ) {
+        val characterEntityId: String get() = "chirasu_$id"
+
+        val factionLabel: String
+            get() = when (faction) {
+                "NULL_ORDER" -> "Null Order"
+                "ISO" -> "ISO & Cast"
+                else -> "CHIRASU"
+            }
+    }
+
+    @Volatile
+    private var cachedRoster: List<RosterCard>? = null
+
+    /**
+     * Loads the complete CHIRASU + Null Order + ISO roster from `assets/chirasu_roster.json`
+     * (cached in memory after first load). Gracefully falls back to [summonableOperatives]
+     * if the asset is absent or intentionally emptied (e.g. in the public showcase build).
+     */
+    fun loadUniverseRoster(context: android.content.Context): List<RosterCard> {
+        cachedRoster?.let { return it }
+        val loaded = runCatching {
+            val raw = context.assets.open("chirasu_roster.json").bufferedReader().use { it.readText() }
+            parseRosterJson(raw)
+        }.getOrDefault(emptyList())
+
+        val result = if (loaded.isNotEmpty()) {
+            loaded
+        } else {
+            summonableOperatives().mapIndexed { idx, op ->
+                val mat = materializeOperative(op, sortOrder = 100 + idx)
+                RosterCard(
+                    id = op.id,
+                    name = op.name,
+                    fullName = op.fullName,
+                    designation = op.designation,
+                    faction = "CHIRASU",
+                    hostname = op.hostname,
+                    role = op.role,
+                    tagline = op.voiceBrief,
+                    avatarRef = mat.avatarRef,
+                    primaryHex = mat.primaryHex,
+                    secondaryHex = mat.secondaryHex,
+                    accentHex = mat.accentHex,
+                    backgroundHex = mat.backgroundHex,
+                    surfaceHex = mat.surfaceHex,
+                    temperature = mat.temperature,
+                    sortOrder = 100 + idx,
+                    corePrompt = mat.corePrompt,
+                )
+            }
+        }
+        cachedRoster = result
+        return result
+    }
+
+    /** Pure JSON parser for `chirasu_roster.json` (unit-testable without Android Context). */
+    fun parseRosterJson(rawJson: String): List<RosterCard> {
+        val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return emptyList()
+        val arr = root.optJSONArray("characters") ?: return emptyList()
+        val out = ArrayList<RosterCard>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").trim()
+            val name = o.optString("name").trim()
+            val prompt = o.optString("corePrompt").trim()
+            if (id.isBlank() || name.isBlank() || prompt.isBlank()) continue
+            out += RosterCard(
+                id = id,
+                name = name,
+                fullName = o.optString("fullName").ifBlank { name },
+                designation = o.optString("designation"),
+                faction = o.optString("faction").ifBlank { "CHIRASU" },
+                hostname = o.optString("hostname"),
+                role = o.optString("role"),
+                tagline = o.optString("tagline"),
+                avatarRef = o.optString("avatarRef").ifBlank { "roster:$id" },
+                primaryHex = o.optString("primaryHex").ifBlank { "#00E5B8" },
+                secondaryHex = o.optString("secondaryHex").ifBlank { "#CFD8DC" },
+                accentHex = o.optString("accentHex").ifBlank { "#B388FF" },
+                backgroundHex = o.optString("backgroundHex").ifBlank { "#0A0F14" },
+                surfaceHex = o.optString("surfaceHex").ifBlank { "#141D26" },
+                temperature = o.optDouble("temperature", 0.72),
+                sortOrder = o.optInt("sortOrder", 100 + i),
+                corePrompt = prompt,
+            )
+        }
+        return out
+    }
+
+    /** Promotes a [RosterCard] into a full persistent [CharacterEntity] with real portrait & palette. */
+    fun materializeRosterCard(
+        card: RosterCard,
+        preferredRouteId: String = BuiltIns.ROUTE_W5500_RX470,
+    ): CharacterEntity = CharacterEntity(
+        id = card.characterEntityId,
+        name = card.fullName,
+        corePrompt = card.corePrompt,
+        behaviorModifier = "",
+        preferredRouteId = preferredRouteId,
+        temperature = card.temperature,
+        topP = 0.90,
+        maxTokens = 1280,
+        defaultEffort = false,
+        avatarRef = card.avatarRef,
+        primaryHex = card.primaryHex,
+        secondaryHex = card.secondaryHex,
+        accentHex = card.accentHex,
+        backgroundHex = card.backgroundHex,
+        surfaceHex = card.surfaceHex,
+        isBuiltIn = false,
+        sortOrder = card.sortOrder,
+    )
+
     /** Operatives not already seeded as top-level built-ins (Mimi, Tessa, Aoi). */
     fun summonableOperatives(): List<ResidentProfile> =
         ResidentRegistry.ALL_RESIDENTS.filter { it.id !in setOf("mimi", "tessa", "aoi") }

@@ -167,6 +167,32 @@ class ChatViewModel(
         conversationDao.setParticipantIds(conversationId, current.joinToString(","), System.currentTimeMillis())
     }
 
+    /**
+     * 1-tap summon from the full 52-character CHIRASU & Null Order Universe Deck directly onto
+     * the live Overseer Bridge: materializes the CharacterEntity (if not already present) and adds
+     * them to the Bridge's active participant roster immediately.
+     */
+    fun summonRosterCardToBridge(card: com.chirasu.mimiai.data.ChirasuCardDeck.RosterCard) = viewModelScope.launch {
+        val conv = conversationDao.getById(conversationId) ?: return@launch
+        if (!conv.isBridgeRoom) return@launch
+        val entityId = card.characterEntityId
+        if (characterDao.getById(entityId) == null) {
+            val entity = com.chirasu.mimiai.data.ChirasuCardDeck.materializeRosterCard(
+                card = card,
+                preferredRouteId = com.chirasu.mimiai.data.BuiltIns.ROUTE_W5500_RX470,
+            )
+            characterDao.upsert(entity)
+        }
+        val current = com.chirasu.mimiai.network.OverseerBridgeEngine.parseParticipantIds(
+            conv.participantIds,
+            conv.characterId,
+        ).toMutableList()
+        if (entityId !in current) {
+            current.add(entityId)
+            conversationDao.setParticipantIds(conversationId, current.joinToString(","), System.currentTimeMillis())
+        }
+    }
+
     fun cycleBridgeBanterLimit() = viewModelScope.launch {
         val conv = conversationDao.getById(conversationId) ?: return@launch
         if (!conv.isBridgeRoom) return@launch

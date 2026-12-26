@@ -28,7 +28,8 @@ import com.chirasu.mimiai.util.AvatarStore
 @Composable
 fun CharacterAvatar(ref: String?, size: Dp = 42.dp) {
     val context = LocalContext.current
-    if (ref != null && (ref.startsWith("resident:") || ref.startsWith("card:"))) {
+    val resolvedModel = remember(ref) { AvatarStore.model(context, ref) }
+    if (resolvedModel == null && ref != null && (ref.startsWith("resident:") || ref.startsWith("roster:") || ref.startsWith("card:"))) {
         val token = ref.substringAfter(':')
         val profile = remember(token) { ResidentRegistry.byNameOrAlias(token) }
         val accent = remember(profile) {
@@ -82,7 +83,7 @@ fun CharacterAvatar(ref: String?, size: Dp = 42.dp) {
         contentAlignment = Alignment.Center,
     ) {
         AsyncImage(
-            model = AvatarStore.model(context, ref),
+            model = resolvedModel,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.matchParentSize(),

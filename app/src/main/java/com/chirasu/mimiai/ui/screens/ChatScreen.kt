@@ -1699,20 +1699,48 @@ fun ChatScreen(app: MimiAiApp, conversationId: String, nav: NavHostController) {
                     leadId,
                 ).toSet()
             }
+            var rosterSearch by remember { mutableStateOf("") }
+            val universeRoster = remember { com.chirasu.mimiai.data.ChirasuCardDeck.loadUniverseRoster(context) }
+            val activeIds = remember(characters) { characters.map { it.id }.toSet() }
+            val summonableFromDeck = remember(universeRoster, activeIds, rosterSearch) {
+                val q = rosterSearch.trim().lowercase()
+                universeRoster.filter { card ->
+                    card.characterEntityId !in activeIds && (
+                        q.isBlank() ||
+                            card.name.lowercase().contains(q) ||
+                            card.fullName.lowercase().contains(q) ||
+                            card.designation.lowercase().contains(q) ||
+                            card.factionLabel.lowercase().contains(q) ||
+                            card.role.lowercase().contains(q)
+                        )
+                }
+            }
+            val filteredActive = remember(characters, rosterSearch) {
+                val q = rosterSearch.trim().lowercase()
+                if (q.isBlank()) characters
+                else characters.filter { it.name.lowercase().contains(q) || it.id.lowercase().contains(q) }
+            }
             AlertDialog(
                 onDismissRequest = { bridgeRosterOpen = false },
                 title = { Text("Overseer Bridge Roster") },
                 text = {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                        modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                     ) {
                         Text(
-                            "Choose which characters are on the shared Bridge. Each speaks in their own voice on their own hardware route, and can hand off to each other naturally.",
+                            "Invite active characters OR 1-tap summon anyone from the CHIRASU & Null Order Universe Deck directly onto the Bridge.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        characters.forEach { candidate ->
+                        OutlinedTextField(
+                            value = rosterSearch,
+                            onValueChange = { rosterSearch = it },
+                            placeholder = { Text("Search Mimi, Tessa, Neptonius, Ilya, Maya…") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        filteredActive.forEach { candidate ->
                             val isLead = candidate.id == leadId
                             val checked = candidate.id in presentIds
                             val routeLabel = routes.firstOrNull { it.id == candidate.preferredRouteId }?.displayName ?: "Default route"
@@ -1721,7 +1749,7 @@ fun ChatScreen(app: MimiAiApp, conversationId: String, nav: NavHostController) {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable(enabled = !isLead) { vm.toggleBridgeParticipant(candidate.id) }
-                                    .padding(vertical = 4.dp),
+                                    .padding(vertical = 3.dp),
                             ) {
                                 Checkbox(
                                     checked = checked,
@@ -1739,6 +1767,49 @@ fun ChatScreen(app: MimiAiApp, conversationId: String, nav: NavHostController) {
                                         routeLabel,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        if (summonableFromDeck.isNotEmpty()) {
+                            Text(
+                                "Summon & Invite from Universe Deck (${summonableFromDeck.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                            summonableFromDeck.take(24).forEach { card ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            vm.summonRosterCardToBridge(card)
+                                            scope.launch {
+                                                snackbar.showSnackbar("Summoned ${card.name} (${card.designation}) onto the Bridge!")
+                                            }
+                                        }
+                                        .padding(vertical = 4.dp),
+                                ) {
+                                    CharacterAvatar(card.avatarRef, 32.dp)
+                                    Column(Modifier.padding(start = 10.dp).weight(1f)) {
+                                        Text(
+                                            "${card.fullName} (${card.designation})",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            "${card.factionLabel} • ${card.role}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(
+                                        "+ Join",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
                             }

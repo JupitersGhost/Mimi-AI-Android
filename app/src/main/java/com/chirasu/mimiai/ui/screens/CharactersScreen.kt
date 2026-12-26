@@ -63,7 +63,6 @@ import com.chirasu.mimiai.AppGraph
 import com.chirasu.mimiai.data.BuiltIns
 import com.chirasu.mimiai.data.ChatRepository
 import com.chirasu.mimiai.data.ChirasuCardDeck
-import com.chirasu.mimiai.data.ResidentProfile
 import com.chirasu.mimiai.ui.Destinations
 import com.chirasu.mimiai.ui.components.CharacterAvatar
 import com.chirasu.mimiai.ui.components.MainBottomBar
@@ -80,21 +79,28 @@ fun CharactersScreen(nav: NavHostController) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
-    var expandChirasuDeck by remember { mutableStateOf(false) }
+    var expandChirasuDeck by remember { mutableStateOf(true) }
     var deckFilter by remember { mutableStateOf("") }
+    var selectedFaction by remember { mutableStateOf("ALL") }
     var pasteCardDialog by remember { mutableStateOf(false) }
     var pasteCardText by remember { mutableStateOf("") }
 
-    val operatives = remember { ChirasuCardDeck.summonableOperatives() }
-    val filteredOperatives = remember(operatives, deckFilter) {
+    val universeRoster = remember { ChirasuCardDeck.loadUniverseRoster(context) }
+    val chirasuCount = remember(universeRoster) { universeRoster.count { it.faction == "CHIRASU" } }
+    val nullOrderCount = remember(universeRoster) { universeRoster.count { it.faction == "NULL_ORDER" } }
+    val isoCount = remember(universeRoster) { universeRoster.count { it.faction == "ISO" } }
+    val filteredRoster = remember(universeRoster, deckFilter, selectedFaction) {
         val q = deckFilter.trim().lowercase()
-        if (q.isBlank()) operatives
-        else operatives.filter {
-            it.name.lowercase().contains(q) ||
-                it.fullName.lowercase().contains(q) ||
-                it.hostname.lowercase().contains(q) ||
-                it.role.lowercase().contains(q) ||
-                it.designation.lowercase().contains(q)
+        universeRoster.filter { card ->
+            val factionOk = selectedFaction == "ALL" || card.faction == selectedFaction
+            val queryOk = q.isBlank() ||
+                card.name.lowercase().contains(q) ||
+                card.fullName.lowercase().contains(q) ||
+                card.hostname.lowercase().contains(q) ||
+                card.role.lowercase().contains(q) ||
+                card.designation.lowercase().contains(q) ||
+                card.tagline.lowercase().contains(q)
+            factionOk && queryOk
         }
     }
 
@@ -143,29 +149,33 @@ fun CharactersScreen(nav: NavHostController) {
         }
     }
 
-    fun summonOperative(profile: ResidentProfile, emulateOnTessa: Boolean) {
+    fun summonRosterCard(card: ChirasuCardDeck.RosterCard, emulateOnTessa: Boolean) {
         scope.launch {
-            val entity = ChirasuCardDeck.materializeOperative(profile, BuiltIns.ROUTE_W5500_RX470)
+            val entity = ChirasuCardDeck.materializeRosterCard(card, BuiltIns.ROUTE_W5500_RX470)
             if (emulateOnTessa) {
                 val tessa = AppGraph.db.characterDao().getById(BuiltIns.CHARACTER_TESSA)
                 if (tessa != null) {
-                    val card = ChirasuCardDeck.ParsedCharacterCard(
-                        name = profile.fullName,
-                        subtitle = "${profile.designation} • ${profile.hostname}",
+                    val parsed = ChirasuCardDeck.ParsedCharacterCard(
+                        name = card.fullName,
+                        subtitle = "${card.designation} • ${card.factionLabel}",
                         corePrompt = entity.corePrompt,
                     )
                     AppGraph.db.characterDao().upsert(
-                        tessa.copy(behaviorModifier = ChirasuCardDeck.buildTessaEmulationModifier(card))
+                        tessa.copy(behaviorModifier = ChirasuCardDeck.buildTessaEmulationModifier(parsed))
                     )
                     val repo = ChatRepository(context, AppGraph.db, AppGraph.preferences)
                     AppGraph.preferences.setSelectedCharacter(BuiltIns.CHARACTER_TESSA)
                     val conv = repo.createConversation(BuiltIns.CHARACTER_TESSA)
                     AppGraph.db.conversationDao().setMode(conv.id, BuiltIns.MODE_TESSA_CHAMELEON, System.currentTimeMillis())
-                    AppGraph.db.conversationDao().rename(conv.id, "${profile.name} (via Tessa 32B)", System.currentTimeMillis())
+                    AppGraph.db.conversationDao().rename(conv.id, "${card.name} (via Tessa 32B)", System.currentTimeMillis())
                     nav.navigate(Destinations.chat(conv.id))
                 }
             } else {
-                AppGraph.db.characterDao().upsert(entity)
+                // Preserve any user behaviorModifier if already summoned; always ensure portrait & full canon prompt are fresh
+                val existing = AppGraph.db.characterDao().getById(entity.id)
+                AppGraph.db.characterDao().upsert(
+                    if (existing != null) existing.copy(avatarRef = entity.avatarRef) else entity
+                )
                 val repo = ChatRepository(context, AppGraph.db, AppGraph.preferences)
                 AppGraph.preferences.setSelectedCharacter(entity.id)
                 val conv = repo.latestOrCreate(entity.id)
@@ -241,9 +251,9 @@ fun CharactersScreen(nav: NavHostController) {
                             Icon(Icons.Rounded.Groups, null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text("CHIRASU Character Card Deck (${operatives.size} Operatives)", fontWeight = FontWeight.Bold)
+                                Text("CHIRASU & Null Order Universe Deck (${universeRoster.size} Ready)", fontWeight = FontWeight.Bold)
                                 Text(
-                                    "Spawn any CHIRASU operative card or load .md / .json cards onto Tessa (Qwen 3.6 32B)",
+                                    "1-tap summon any CHIRASU operative, Null Order Artifact (A-001–A-008), or ISO cast member into your tabs, Bridge, or Tessa 32B",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -266,15 +276,47 @@ fun CharactersScreen(nav: NavHostController) {
 
                         AnimatedVisibility(visible = expandChirasuDeck) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    androidx.compose.material3.FilterChip(
+                                        selected = selectedFaction == "ALL",
+                                        onClick = { selectedFaction = "ALL" },
+                                        label = { Text("All (${universeRoster.size})") },
+                                    )
+                                    if (chirasuCount > 0) {
+                                        androidx.compose.material3.FilterChip(
+                                            selected = selectedFaction == "CHIRASU",
+                                            onClick = { selectedFaction = "CHIRASU" },
+                                            label = { Text("CHIRASU ($chirasuCount)") },
+                                        )
+                                    }
+                                    if (nullOrderCount > 0) {
+                                        androidx.compose.material3.FilterChip(
+                                            selected = selectedFaction == "NULL_ORDER",
+                                            onClick = { selectedFaction = "NULL_ORDER" },
+                                            label = { Text("Null Order ($nullOrderCount)") },
+                                        )
+                                    }
+                                    if (isoCount > 0) {
+                                        androidx.compose.material3.FilterChip(
+                                            selected = selectedFaction == "ISO",
+                                            onClick = { selectedFaction = "ISO" },
+                                            label = { Text("ISO & Cast ($isoCount)") },
+                                        )
+                                    }
+                                }
                                 OutlinedTextField(
                                     value = deckFilter,
                                     onValueChange = { deckFilter = it },
-                                    label = { Text("Search CHIRASU operatives (Ayatoki, Mashu, Kagura, Mirai, Shiori…)") },
+                                    label = { Text("Search name, designation (A-008, O1-029), or role…") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                filteredOperatives.forEach { op ->
-                                    val alreadyAdded = characters.any { it.id == "chirasu_${op.id}" }
+                                filteredRoster.forEach { card ->
+                                    val alreadyAdded = characters.any { it.id == card.characterEntityId }
+                                    val cardAccent = com.chirasu.mimiai.ui.hexColor(card.primaryHex, MaterialTheme.colorScheme.primary)
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
                                         tonalElevation = 3.dp,
@@ -282,38 +324,38 @@ fun CharactersScreen(nav: NavHostController) {
                                     ) {
                                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                CharacterAvatar("resident:${op.id}", 44.dp)
+                                                CharacterAvatar(card.avatarRef, 48.dp)
                                                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                                     Text(
-                                                        "${op.fullName} (${op.designation})",
+                                                        "${card.fullName} (${card.designation})",
                                                         fontWeight = FontWeight.Bold,
                                                         style = MaterialTheme.typography.bodyMedium,
                                                     )
                                                     Text(
-                                                        "${op.hostname} • ${op.role}",
+                                                        "${card.factionLabel} • ${card.role}",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         fontFamily = FontFamily.Monospace,
-                                                        color = MaterialTheme.colorScheme.primary,
+                                                        color = cardAccent,
                                                     )
                                                 }
                                             }
                                             Text(
-                                                op.voiceBrief,
+                                                card.tagline,
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 Button(
-                                                    onClick = { summonOperative(op, emulateOnTessa = false) },
+                                                    onClick = { summonRosterCard(card, emulateOnTessa = false) },
                                                     modifier = Modifier.weight(1f),
                                                 ) {
-                                                    Text(if (alreadyAdded) "Open Chat" else "Add & Chat")
+                                                    Text(if (alreadyAdded) "Open Tab" else "Summon & Chat")
                                                 }
                                                 OutlinedButton(
-                                                    onClick = { summonOperative(op, emulateOnTessa = true) },
+                                                    onClick = { summonRosterCard(card, emulateOnTessa = true) },
                                                     modifier = Modifier.weight(1f),
                                                 ) {
-                                                    Text("Emulate on Tessa")
+                                                    Text("Via Tessa 32B")
                                                 }
                                             }
                                         }
