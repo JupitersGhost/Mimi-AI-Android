@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
@@ -79,13 +80,36 @@ fun CharactersScreen(nav: NavHostController) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
-    var expandChirasuDeck by remember { mutableStateOf(true) }
+    var expandChirasuDeck by remember { mutableStateOf(false) }
+    var activeFilter by remember { mutableStateOf("") }
+    var activeGroup by remember { mutableStateOf("ALL") }
     var deckFilter by remember { mutableStateOf("") }
     var selectedFaction by remember { mutableStateOf("ALL") }
     var pasteCardDialog by remember { mutableStateOf(false) }
     var pasteCardText by remember { mutableStateOf("") }
 
     val universeRoster = remember { ChirasuCardDeck.loadUniverseRoster(context) }
+    val rosterByEntityId = remember(universeRoster) { universeRoster.associateBy { it.characterEntityId } }
+    val visibleCharacters = remember(characters, activeFilter, activeGroup, rosterByEntityId) {
+        val q = activeFilter.trim().lowercase()
+        characters.filter { c ->
+            val card = rosterByEntityId[c.id]
+            val groupOk = when (activeGroup) {
+                "CORE" -> c.isBuiltIn
+                "CHIRASU" -> c.isBuiltIn || card?.faction == "CHIRASU"
+                "NULL_ORDER" -> card?.faction == "NULL_ORDER"
+                "ISO" -> card?.faction == "ISO"
+                else -> true
+            }
+            val queryOk = q.isBlank() ||
+                c.name.lowercase().contains(q) ||
+                c.id.lowercase().contains(q) ||
+                (card?.designation?.lowercase()?.contains(q) == true) ||
+                (card?.role?.lowercase()?.contains(q) == true) ||
+                (card?.tagline?.lowercase()?.contains(q) == true)
+            groupOk && queryOk
+        }
+    }
     val chirasuCount = remember(universeRoster) { universeRoster.count { it.faction == "CHIRASU" } }
     val nullOrderCount = remember(universeRoster) { universeRoster.count { it.faction == "NULL_ORDER" } }
     val isoCount = remember(universeRoster) { universeRoster.count { it.faction == "ISO" } }
@@ -200,8 +224,52 @@ fun CharactersScreen(nav: NavHostController) {
             modifier = Modifier.fillMaxSize().padding(inner).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            items(characters, key = { it.id }) { c ->
+            if (characters.size > 6) {
+                item(key = "active_roster_filter_bar") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = activeFilter,
+                            onValueChange = { activeFilter = it },
+                            label = { Text("Search ${characters.size} active characters (name, O1-029, A-008, role)…") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            androidx.compose.material3.FilterChip(
+                                selected = activeGroup == "ALL",
+                                onClick = { activeGroup = "ALL" },
+                                label = { Text("All (${characters.size})") },
+                            )
+                            androidx.compose.material3.FilterChip(
+                                selected = activeGroup == "CORE",
+                                onClick = { activeGroup = "CORE" },
+                                label = { Text("Core (4)") },
+                            )
+                            androidx.compose.material3.FilterChip(
+                                selected = activeGroup == "CHIRASU",
+                                onClick = { activeGroup = "CHIRASU" },
+                                label = { Text("CHIRASU") },
+                            )
+                            androidx.compose.material3.FilterChip(
+                                selected = activeGroup == "NULL_ORDER",
+                                onClick = { activeGroup = "NULL_ORDER" },
+                                label = { Text("Null Order") },
+                            )
+                            androidx.compose.material3.FilterChip(
+                                selected = activeGroup == "ISO",
+                                onClick = { activeGroup = "ISO" },
+                                label = { Text("ISO & Cast") },
+                            )
+                        }
+                    }
+                }
+            }
+            items(visibleCharacters, key = { it.id }) { c ->
                 val route = routes.firstOrNull { it.id == c.preferredRouteId }
+                val cardMeta = rosterByEntityId[c.id]
                 Surface(
                     modifier = Modifier.fillMaxWidth().clickable { nav.navigate(Destinations.character(c.id)) },
                     shape = RoundedCornerShape(14.dp),
@@ -210,12 +278,22 @@ fun CharactersScreen(nav: NavHostController) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         CharacterAvatar(c.avatarRef, 56.dp)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text(c.name, fontWeight = FontWeight.Bold)
-                            Text("Preferred backend: ${route?.displayName ?: "Not set"}", style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                if (cardMeta != null) "${c.name} (${cardMeta.designation})" else c.name,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                if (cardMeta != null) "${cardMeta.factionLabel} • ${cardMeta.role}"
+                                else "Preferred backend: ${route?.displayName ?: "Not set"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (cardMeta != null) com.chirasu.mimiai.ui.hexColor(c.primaryHex, MaterialTheme.colorScheme.primary)
+                                else MaterialTheme.colorScheme.onSurface,
+                            )
                             Text(
                                 when {
                                     c.id == BuiltIns.CHARACTER_TESSA && c.behaviorModifier.contains("[ACTIVE EMULATED CHARACTER CARD:") ->
                                         "O1-030 Scientist • Card Emulation loaded"
+                                    cardMeta != null -> cardMeta.tagline
                                     c.isBuiltIn -> "Protected core • behavior tuning enabled"
                                     c.id.startsWith("chirasu_") -> "CHIRASU Operative Card • full prompt editing"
                                     else -> "Custom • full prompt editing"
@@ -223,6 +301,18 @@ fun CharactersScreen(nav: NavHostController) {
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    val repo = ChatRepository(context, AppGraph.db, AppGraph.preferences)
+                                    AppGraph.preferences.setSelectedCharacter(c.id)
+                                    val conv = repo.latestOrCreate(c.id)
+                                    nav.navigate(Destinations.chat(conv.id))
+                                }
+                            }
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.Chat, "Open chat")
                         }
                         IconButton(onClick = { nav.navigate(Destinations.memories(c.id)) }) {
                             Icon(Icons.Rounded.Memory, "Memories")

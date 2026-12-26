@@ -51,8 +51,11 @@ object AppGraph {
     lateinit var knowledgeVault: KnowledgeVaultEngine
         private set
 
+    private lateinit var appCtxRef: Context
+
     fun init(context: Context) {
         val appCtx = context.applicationContext
+        appCtxRef = appCtx
         pqcIdentity = PqcIdentityStore.init(appCtx)
         db = AppDatabase.create(appCtx, pqcIdentity)
         preferences = AppPreferences(appCtx)
@@ -74,7 +77,7 @@ object AppGraph {
         knowledgeVault = KnowledgeVaultEngine(appCtx, db, pqcIdentity)
     }
 
-    suspend fun seed() = SeedRepository(db).ensureSeeded()
+    suspend fun seed() = SeedRepository(db).ensureSeeded(if (::appCtxRef.isInitialized) appCtxRef else null)
 
     suspend fun clearStaleStreaming() {
         SeedRepository(db).clearStaleStreaming()

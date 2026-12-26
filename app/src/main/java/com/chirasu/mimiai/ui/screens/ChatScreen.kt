@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -206,6 +207,7 @@ fun ChatScreen(app: MimiAiApp, conversationId: String, nav: NavHostController) {
         var pinDocsOpen by remember { mutableStateOf(false) }
         var contextBreakdownOpen by remember { mutableStateOf(false) }
         var bridgeRosterOpen by remember { mutableStateOf(false) }
+        var tabJumpOpen by remember { mutableStateOf(false) }
         val isBridgeRoom = conversation?.isBridgeRoom == true
         val charactersById = remember(characters) { characters.associateBy { it.id } }
         val bridgeParticipants = remember(conversation, characters) {
@@ -594,32 +596,58 @@ fun ChatScreen(app: MimiAiApp, conversationId: String, nav: NavHostController) {
             Column(
                 Modifier.fillMaxSize().padding(inner)
             ) {
-                // Shared Overseer Bridge + Personal 1:1 Character Tabs
-                Row(
+                // Shared Overseer Bridge + Personal 1:1 Character Tabs (120 FPS LazyRow + instant Search Jumper)
+                val orderedTabCharacters = remember(characters, ch.id, isBridgeRoom) {
+                    if (isBridgeRoom || characters.isEmpty()) characters
+                    else {
+                        val active = characters.firstOrNull { it.id == ch.id }
+                        if (active != null && characters.indexOf(active) > 4) {
+                            // Pin currently open character right after the core 4 so its selected chip is immediately visible!
+                            val core = characters.take(4)
+                            val rest = characters.drop(4).filter { it.id != active.id }
+                            core + active + rest
+                        } else {
+                            characters
+                        }
+                    }
+                }
+                LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                        .padding(vertical = 4.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilterChip(
-                        selected = isBridgeRoom,
-                        onClick = {
-                            if (!isBridgeRoom) {
-                                vm.openBridgeRoom { id ->
-                                    nav.navigate(Destinations.chat(id)) { launchSingleTop = true }
+                    item(key = "tab_bridge") {
+                        FilterChip(
+                            selected = isBridgeRoom,
+                            onClick = {
+                                if (!isBridgeRoom) {
+                                    vm.openBridgeRoom { id ->
+                                        nav.navigate(Destinations.chat(id)) { launchSingleTop = true }
+                                    }
                                 }
-                            }
-                        },
-                        label = {
-                            Text(
-                                if (bridgeBadgeCount > 1) "✦ Bridge · $bridgeBadgeCount"
-                                else "✦ Bridge"
+                            },
+                            label = {
+                                Text(
+                                    if (bridgeBadgeCount > 1) "✦ Bridge · $bridgeBadgeCount"
+                                    else "✦ Bridge"
+                                )
+                            },
+                        )
+                    }
+                    if (characters.size > 6) {
+                        item(key = "tab_jump_search") {
+                            FilterChip(
+                                selected = false,
+                                onClick = { tabJumpOpen = true },
+                                leadingIcon = { Icon(Icons.Rounded.Search, null, Modifier.size(16.dp)) },
+                                label = { Text("${characters.size}") },
                             )
-                        },
-                    )
-                    characters.forEach { tabChar ->
+                        }
+                    }
+                    items(orderedTabCharacters, key = { "tab_${it.id}" }) { tabChar ->
                         val tabSelected = !isBridgeRoom && ch.id == tabChar.id
                         FilterChip(
                             selected = tabSelected,
@@ -1688,6 +1716,74 @@ fun ChatScreen(app: MimiAiApp, conversationId: String, nav: NavHostController) {
                     ) { Text("Save") }
                 },
                 dismissButton = { TextButton(onClick = { pinDocsOpen = false }) { Text("Cancel") } },
+            )
+        }
+
+        if (tabJumpOpen) {
+            var jumpQuery by remember { mutableStateOf("") }
+            val matches = remember(characters, jumpQuery) {
+                val q = jumpQuery.trim().lowercase()
+                if (q.isBlank()) characters
+                else characters.filter {
+                    it.name.lowercase().contains(q) ||
+                        it.id.lowercase().contains(q) ||
+                        it.corePrompt.lineSequence().firstOrNull().orEmpty().lowercase().contains(q)
+                }
+            }
+            AlertDialog(
+                onDismissRequest = { tabJumpOpen = false },
+                title = { Text("Jump to Character Tab (${characters.size})") },
+                text = {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.heightIn(max = 420.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = jumpQuery,
+                            onValueChange = { jumpQuery = it },
+                            placeholder = { Text("Search Mimi, Tessa, Neptonius, Ilya, Maya, Raven…") },
+                            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f, fill = false),
+                        ) {
+                            items(matches, key = { "jump_${it.id}" }) { target ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            tabJumpOpen = false
+                                            vm.createOrOpenForCharacter(target.id) { id ->
+                                                nav.navigate(Destinations.chat(id)) { launchSingleTop = true }
+                                            }
+                                        }
+                                        .padding(vertical = 5.dp, horizontal = 4.dp),
+                                ) {
+                                    CharacterAvatar(target.avatarRef, 36.dp)
+                                    Column(Modifier.padding(start = 10.dp).weight(1f)) {
+                                        Text(target.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                        val firstHeader = target.corePrompt.lineSequence().firstOrNull().orEmpty()
+                                        val desig = firstHeader.substringAfterLast("//", "").trim()
+                                        if (desig.isNotBlank()) {
+                                            Text(
+                                                desig,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = com.chirasu.mimiai.ui.hexColor(target.primaryHex, MaterialTheme.colorScheme.primary),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { tabJumpOpen = false }) { Text("Close") }
+                },
             )
         }
 

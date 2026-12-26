@@ -1,7 +1,9 @@
 package com.chirasu.mimiai.data
 
+import android.content.Context
+
 class SeedRepository(private val db: AppDatabase) {
-    suspend fun ensureSeeded() {
+    suspend fun ensureSeeded(context: Context? = null) {
         val routeDao = db.routeDao()
         val characterDao = db.characterDao()
 
@@ -44,6 +46,42 @@ class SeedRepository(private val db: AppDatabase) {
         BuiltIns.modes.forEach { mode ->
             val existing = characterDao.getMode(mode.id)
             if (existing == null) characterDao.upsertMode(mode)
+        }
+
+        // Automatically seed/sync the full CHIRASU + Null Order + ISO Universe Roster when bundled
+        // in `assets/chirasu_roster.json` (in the sanitized public showcase, `characters` is empty so
+        // only the 4 core demo characters are seeded out of the box).
+        if (context != null) {
+            val rawJson = runCatching {
+                context.assets.open("chirasu_roster.json").bufferedReader().use { it.readText() }
+            }.getOrDefault("")
+            val bundledCards = ChirasuCardDeck.parseRosterJson(rawJson)
+            bundledCards.forEach { card ->
+                val fresh = ChirasuCardDeck.materializeRosterCard(card, BuiltIns.ROUTE_W5500_RX470)
+                val existing = characterDao.getById(fresh.id)
+                if (existing == null) {
+                    characterDao.upsert(fresh)
+                } else if (
+                    existing.avatarRef != fresh.avatarRef ||
+                    existing.corePrompt != fresh.corePrompt ||
+                    existing.sortOrder != fresh.sortOrder ||
+                    existing.name != fresh.name
+                ) {
+                    characterDao.upsert(
+                        existing.copy(
+                            name = fresh.name,
+                            corePrompt = fresh.corePrompt,
+                            avatarRef = fresh.avatarRef,
+                            primaryHex = fresh.primaryHex,
+                            secondaryHex = fresh.secondaryHex,
+                            accentHex = fresh.accentHex,
+                            backgroundHex = fresh.backgroundHex,
+                            surfaceHex = fresh.surfaceHex,
+                            sortOrder = fresh.sortOrder,
+                        )
+                    )
+                }
+            }
         }
 
         val fleetDao = db.fleetDao()
