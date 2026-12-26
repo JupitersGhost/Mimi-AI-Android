@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Only the camera scratch directory is shared. ACTION_IMAGE_CAPTURE needs a URI it can write
+    to, and a raw file:// URI would throw FileUriExposedException on anything modern. Nothing
+    under filesDir is exposed here: avatars and chat attachments stay entirely app-private.
+-->
+<paths>
+    <cache-path name="camera" path="camera/" />
+</paths>

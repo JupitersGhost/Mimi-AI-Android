@@ -1,0 +1,33 @@
+# Mimi-AI Phase 1 acceptance checklist
+
+- [x] App name and supplied Android launcher icon
+- [x] Mimi supplied avatar
+- [x] Yui Casual supplied avatar
+- [x] Yui Secretary supplied avatar
+- [x] Hardened Mimi identity prompt
+- [x] Hardened Yui core + Casual + Secretary overlays
+- [x] ROG Ally `100.64.99.17:8081` / llama.cpp / Qwen3.5 4B
+- [x] Raspberry Pi 5 `100.64.99.15:11434` / Ollama / qwen3:4b-instruct
+- [x] GTX 1080 Ti `100.64.99.24:8081` / llama.cpp / Qwen3 14B
+- [x] ONBOARD Phase 2 placeholder
+- [x] Custom Ollama/llama.cpp routes
+- [x] Per-character preferred backend
+- [x] Per-chat route override
+- [x] Pulsing route reachability
+- [x] Streaming + typing indicator
+- [x] Effort think/no-think toggle
+- [x] Temperature / Top-P / max tokens
+- [x] Persistent old chats + continuation
+- [x] Search/pin/rename/delete chats
+- [x] Isolated per-character memory
+- [x] Yui shared memory across her modes
+- [x] Manual memory management
+- [x] Long-chat summarization
+- [x] Custom characters + prompts + themes + avatars
+- [x] Custom character modes
+- [x] Mode-specific Yui avatars/themes/parameters
+- [x] Background reply completion notifications
+- [x] Notification privacy setting
+- [x] Stop/regenerate/edit/copy/delete message actions
+- [x] Backup/restore
+- [x] Cyber settings styling
