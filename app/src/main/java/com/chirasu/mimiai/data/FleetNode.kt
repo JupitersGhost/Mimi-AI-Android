@@ -130,18 +130,18 @@ object FleetRegistry {
         get() = _nodesFlow.value
 
     private val knownNonLinuxPeers = listOf(
-        NetworkPeer("demo-gpu-02", "demo-gpu-02", "100.64.99.26", "Dual-GPU Rig", NetworkNodeKind.WINDOWS_SSH, detail = "W5500 + RX 470 (16GB VRAM · Qwen3.6-32B :8080)"),
+        NetworkPeer("demo-gpu-02", "demo-gpu-02", "100.64.99.26", "Dual-GPU Rig", NetworkNodeKind.WINDOWS_SSH, detail = "tessa@demo-axios · Custom PC (32GB RAM, W5500 + RX 470 16GB · Qwen3.6-32B :8080)"),
         NetworkPeer("demo-gpu-win", "demo-gpu-win", "100.64.99.24", "Windows", NetworkNodeKind.WINDOWS_SSH, detail = "GTX 1080 Ti Workstation (port 8081)"),
-        NetworkPeer("demo-mobile-01", "demo-mobile-01", "", "Android", NetworkNodeKind.MOBILE_PEER, detail = "Mobile Tailnet Peer"),
-        NetworkPeer("demo-mobile-02", "demo-mobile-02", "", "Android", NetworkNodeKind.MOBILE_PEER, detail = "Mobile Tailnet Peer"),
-        NetworkPeer("demo-mobile-03", "demo-mobile-03", "", "Android", NetworkNodeKind.MOBILE_PEER, detail = "Dr. Tessa Ashcroft (O1-030) Mobile Peer"),
+        NetworkPeer("demo-mobile-01", "demo-mobile-01", "", "Android", NetworkNodeKind.MOBILE_PEER, detail = "Kisaragi Yumeka 'Yume' (O1-024 · iPhone 16 Pro Max 1TB)"),
+        NetworkPeer("demo-mobile-02", "demo-mobile-02", "", "Windows / Mobile", NetworkNodeKind.MOBILE_PEER, detail = "Kuroha Yui (O1-020 · kuroha@demo-mobile-02 · W11 Ryzen PC)"),
+        NetworkPeer("demo-mobile-03", "demo-mobile-03", "", "Android", NetworkNodeKind.MOBILE_PEER, detail = "Dr. Tessa Ashcroft (O1-030 · Mobile Peer)"),
     )
 
     /** Dedicated GPU inference workstations managed via fallback-ready SSH / HTTP Control Plane. */
     val WORKSTATION_GPU_PEERS: List<NetworkPeer>
         get() = listOf(
             NetworkPeer("demo-gpu-win", "demo-gpu-win", "100.64.99.24", "Windows", NetworkNodeKind.WINDOWS_SSH, detail = "GTX 1080 Ti Workstation (Qwen3-14B :8081)"),
-            NetworkPeer("demo-gpu-02", "demo-gpu-02", "100.64.99.26", "Workstation", NetworkNodeKind.WINDOWS_SSH, detail = "W5500 + RX 470 16GB Dual-GPU (Qwen3.6-32B :8080)"),
+            NetworkPeer("demo-gpu-02", "demo-gpu-02", "100.64.99.26", "Workstation", NetworkNodeKind.WINDOWS_SSH, detail = "tessa@demo-axios · Custom PC (32GB RAM, W5500 + RX 470 16GB · Qwen3.6-32B :8080)"),
         )
 
     private val syncedNonLinuxPeers = java.util.concurrent.ConcurrentHashMap<String, NetworkPeer>()
@@ -509,7 +509,19 @@ object FleetRegistry {
             }
         }
         if (node.hostname == "demo-exit-01") {
-            Regex("\\b(cobra\\s+makura|makura)\\b").find(lower)?.let { hits += it.range.first }
+            Regex("\\b(cobra\\s+makura|makura|demo-courier|demo-exit-01)\\b").find(lower)?.let { hits += it.range.first }
+        }
+        if (node.hostname == "demo-ci-01") {
+            Regex("\\b(demo-ci-01|cobra\\s+builds)\\b").find(lower)?.let { hits += it.range.first }
+        }
+        if (node.hostname == "demo-lab") {
+            Regex("\\b(demo-lab|cobra\\s+lab|demo-forge)\\b").find(lower)?.let { hits += it.range.first }
+        }
+        if (node.hostname == "demo-ops-01") {
+            Regex("\\b(demo-eyes)\\b").find(lower)?.let { hits += it.range.first }
+        }
+        if (node.hostname == "demo-field-01") {
+            Regex("\\b(demo-field-01)\\b").find(lower)?.let { hits += it.range.first }
         }
         if (node.hostname == "demo-handheld") {
             Regex("\\b(rog(\\s+ally)?|ally)\\b").find(lower)?.let {

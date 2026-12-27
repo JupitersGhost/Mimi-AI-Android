@@ -39,7 +39,7 @@ Routes are hardware-only in the UI. Character identity and inference hardware re
 - Warm, sharp, observant, hybrid bubbly/kuudere Overseer switch, natural `Senpai` / `Void-sama` partnership.
 - Preferred backend: **ROG Ally** (`100.64.99.17:8081`).
 
-### Tessa (`Dr. Tessa Ashcroft // O1-030 // JupiterSpectre`)
+### Tessa (`Dr. Tessa Ashcroft // O1-030 // demo-mobile-03`)
 - Default character right next to Mimi (`sortOrder = 1`).
 - British-American experimental systems scientist, cybersecurity/RF researcher, anti-ISO independent mind, gamer (👾 pixel-alien pin), and trusted keeper of Lucian's musical history.
 - Modes: **Lab Coat** (default), **Ashcroft Lock-In** (*“Not enough certainty. Hand it here.”*), and **Card Emulation** (dynamic persona slot so Qwen 3.6 32B can inhabit any character card).

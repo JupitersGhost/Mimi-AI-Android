@@ -181,7 +181,8 @@ class AgenticFleetTest {
         )
         assertTrue(astorePrompt.contains("NOT_FOUND_ON_HOST"))
         assertTrue(astorePrompt.contains("NEVER invent"))
-        assertTrue(astorePrompt.contains("Astore Chisato"))
+        assertTrue(astorePrompt.contains("Chisato Astore"))
+        assertTrue(astorePrompt.contains("O1-016"))
 
         // Service investigation directly by Mimi without relay
         val directInvestigate = FleetControlPlane.parseIntent(

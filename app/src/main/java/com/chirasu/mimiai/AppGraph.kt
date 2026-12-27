@@ -123,7 +123,7 @@ object AppGraph {
      * built-in core prompts or mode overlays change and they'll refresh on next launch.
      * Only read-only built-in text is replaced; user-editable behaviorModifier is left alone.
      */
-    const val BUILTIN_PROMPTS_VERSION = 10
+    const val BUILTIN_PROMPTS_VERSION = 11
 
     suspend fun refreshBuiltInPrompts() {
         if (preferences.promptsVersion.first() >= BUILTIN_PROMPTS_VERSION) return
