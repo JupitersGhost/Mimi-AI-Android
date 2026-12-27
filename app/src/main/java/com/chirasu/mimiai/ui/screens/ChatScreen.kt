@@ -191,6 +191,7 @@ fun ChatScreen(app: MimiAiApp, conversationId: String, nav: NavHostController) {
     val activeMemories by vm.activeMemories.collectAsStateWithLifecycle()
     val hasOlder by vm.hasOlderMessages.collectAsStateWithLifecycle()
     val totalMessages by vm.totalMessages.collectAsStateWithLifecycle()
+    val rollCallSweeping by vm.rollCallSweeping.collectAsStateWithLifecycle()
 
     val ch = character ?: return
     CharacterTheme(ch, mode) {
@@ -401,11 +402,18 @@ fun ChatScreen(app: MimiAiApp, conversationId: String, nav: NavHostController) {
             val clean = StreamingTtsBuffer.sanitizeForSpeech(m.content, isStreaming = m.isStreaming)
             if (clean.length <= spokenUpTo) return@LaunchedEffect
 
+            val speakerCharId = m.speakerCharacterId ?: ch.id
             val speakerVoice = m.speakerCharacterId?.let { charactersById[it]?.voiceName } ?: ch.voiceName
             while (spokenUpTo < clean.length) {
                 val next = StreamingTtsBuffer.extractNextChunk(clean, spokenUpTo, isStreaming = m.isStreaming)
                     ?: break
-                val spoke = SpeechOutput.speak(next.spokenChunk, speakerVoice, m.id, flush = spokenUpTo == 0)
+                val spoke = SpeechOutput.speak(
+                    text = next.spokenChunk,
+                    voiceName = speakerVoice,
+                    messageId = m.id,
+                    flush = spokenUpTo == 0,
+                    characterId = speakerCharId,
+                )
                 if (!spoke) break
                 spokenUpTo = next.nextOffset
             }
@@ -705,6 +713,23 @@ fun ChatScreen(app: MimiAiApp, conversationId: String, nav: NavHostController) {
                             }
                         }
                         Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (rollCallSweeping || streaming) 0.35f else 0.72f),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.clickable(enabled = !rollCallSweeping && !streaming) {
+                                vm.triggerBridgeRollCall { msg ->
+                                    if (msg.isNotBlank()) scope.launch { snackbar.showSnackbar(msg) }
+                                }
+                            },
+                        ) {
+                            Text(
+                                if (rollCallSweeping) "📡 Sweeping…" else "📡 Roll Call",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                        Surface(
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.clickable { bridgeRosterOpen = true },
@@ -947,7 +972,11 @@ fun ChatScreen(app: MimiAiApp, conversationId: String, nav: NavHostController) {
                                     else {
                                         val clean = parseMoeInfo(msg.content).cleanContent.ifBlank { msg.content }
                                         SpeechOutput.speak(
-                                            SpeechOutput.speakable(clean), bubbleSpeaker.voiceName, msg.id, flush = true,
+                                            text = SpeechOutput.speakable(clean),
+                                            voiceName = bubbleSpeaker.voiceName,
+                                            messageId = msg.id,
+                                            flush = true,
+                                            characterId = bubbleSpeaker.id,
                                         )
                                     }
                                 },

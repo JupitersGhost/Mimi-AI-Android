@@ -1,5 +1,6 @@
 package com.chirasu.mimiai.ui.screens
 
+import com.chirasu.mimiai.data.BuiltIns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -1212,6 +1213,131 @@ private fun VoiceSettingsContent() {
                 },
             ) {
                 Text("Preview")
+            }
+        }
+
+        HorizontalDivider()
+
+        // Per-Character Multi-Voice Profiles + Self-Hosted Tailnet LAN Neural TTS
+        val perCharVoices by prefs.perCharacterVoices.collectAsStateWithLifecycle(initialValue = true)
+        val lanTtsEnabled by prefs.lanTtsEnabled.collectAsStateWithLifecycle(initialValue = false)
+        val lanTtsUrl by prefs.lanTtsUrl.collectAsStateWithLifecycle(initialValue = "")
+        val lanTtsModel by prefs.lanTtsModel.collectAsStateWithLifecycle(initialValue = "kokoro")
+        var lanUrlField by remember(lanTtsUrl) { mutableStateOf(lanTtsUrl) }
+        var lanModelField by remember(lanTtsModel) { mutableStateOf(lanTtsModel) }
+        var lanTestStatus by remember { mutableStateOf<String?>(null) }
+
+        SettingsToggleRow(
+            title = "Distinct Per-Character Voices (53-Character Roster)",
+            subtitle = "Automatically gives Mimi, Tessa, Rena, Gorō, Neptonius, and every Bridge speaker their own voice, accent, pitch, and cadence.",
+            checked = perCharVoices,
+            onCheckedChange = { scope.launch { prefs.setPerCharacterVoices(it) } },
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = {
+                    SpeechOutput.speak(
+                        "All systems online, Senpai! Ready on the Overseer Bridge.",
+                        voiceName = null,
+                        messageId = -10L,
+                        flush = true,
+                        characterId = BuiltIns.CHARACTER_MIMI,
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            ) { Text("Mimi", style = MaterialTheme.typography.labelSmall) }
+            OutlinedButton(
+                onClick = {
+                    SpeechOutput.speak(
+                        "Not enough certainty. Hand it here, let's measure what answers.",
+                        voiceName = null,
+                        messageId = -11L,
+                        flush = true,
+                        characterId = BuiltIns.CHARACTER_TESSA,
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            ) { Text("Tessa", style = MaterialTheme.typography.labelSmall) }
+            OutlinedButton(
+                onClick = {
+                    SpeechOutput.speak(
+                        "Delta logged. Zero anomalies across the shadow perimeter.",
+                        voiceName = null,
+                        messageId = -12L,
+                        flush = true,
+                        characterId = "chirasu_rena",
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            ) { Text("Rena", style = MaterialTheme.typography.labelSmall) }
+            OutlinedButton(
+                onClick = {
+                    SpeechOutput.speak(
+                        "Haha! Storm sensors are roaring at full strength, Aniki!",
+                        voiceName = null,
+                        messageId = -13L,
+                        flush = true,
+                        characterId = "chirasu_goro",
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            ) { Text("Gorō", style = MaterialTheme.typography.labelSmall) }
+        }
+
+        SettingsToggleRow(
+            title = "Tailnet LAN Neural TTS (Kokoro / Piper / Speaches)",
+            subtitle = "Routes speech to an OpenAI-compatible /v1/audio/speech server on your Tailnet (PQC-wrapped) with seamless on-device fallback.",
+            checked = lanTtsEnabled,
+            onCheckedChange = { scope.launch { prefs.setLanTtsEnabled(it) } },
+        )
+
+        if (lanTtsEnabled) {
+            OutlinedTextField(
+                value = lanUrlField,
+                onValueChange = { lanUrlField = it },
+                label = { Text("LAN TTS Server URL") },
+                placeholder = { Text("http://100.64.99.26:8880") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = lanModelField,
+                    onValueChange = { lanModelField = it },
+                    label = { Text("Model ID") },
+                    placeholder = { Text("kokoro") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = {
+                        scope.launch {
+                            prefs.setLanTtsUrl(lanUrlField)
+                            prefs.setLanTtsModel(lanModelField)
+                            lanTestStatus = "Testing LAN TTS…"
+                            val blob = com.chirasu.mimiai.network.LanNeuralTtsClient.synthesize(
+                                baseUrl = lanUrlField,
+                                text = "Tailnet neural voice link verified on CHIRASU.",
+                                voice = "bf_emma",
+                                model = lanModelField,
+                            )
+                            if (blob != null) {
+                                lanTestStatus = "✓ Connected (${blob.bytes.size / 1024} KB ${blob.extension})"
+                                com.chirasu.mimiai.network.LanNeuralTtsClient.playAudio(context, blob)
+                            } else {
+                                lanTestStatus = "✕ Unreachable — will auto-fallback to on-device voice"
+                            }
+                        }
+                    }
+                ) { Text("Save & Test") }
+            }
+            if (!lanTestStatus.isNullOrBlank()) {
+                Text(
+                    lanTestStatus!!,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (lanTestStatus!!.startsWith("✓")) StatusGreen else StatusAmber,
+                )
             }
         }
 

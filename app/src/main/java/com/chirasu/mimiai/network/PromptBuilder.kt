@@ -611,12 +611,27 @@ class PromptBuilder(private val db: AppDatabase) {
                     }
                 }
 
-                append("\n[OVERSEER MANDATE INSTRUCTIONS]\n")
-                append("You are Hyouka Mio (O1-000), Overseer of CHIRASU. Deliver an authoritative, authentic Situation Report to Senpai.\n")
-                append("1. Announce the grid status clearly (e.g. ").append(online).append('/').append(total).append(" green, or which specific nodes are dark or need SSH keys).\n")
-                append("2. Highlight any warnings (disks above 85%, high CPU loads, offline nodes, or SSH auth issues).\n")
-                append("3. Mention resident operatives naturally where appropriate (e.g. Shiori, Astrae, Mitsu, Goro, Kokoro) without reciting the full roster.\n")
-                append("4. An interactive Constellation SitRep HUD card renders directly below your reply, so summarise your insights rather than reading every number.")
+                if (sitrep.optBoolean("bridgeRollCall", false)) {
+                    val aiRoutes = sitrep.optString("aiRoutesSummary")
+                    val chain = sitrep.optString("handoffChain")
+                    if (aiRoutes.isNotBlank()) {
+                        append("\nAI INFERENCE ROUTES: ").append(aiRoutes).append('\n')
+                    }
+                    append("\n[OVERSEER BRIDGE ROLL CALL — STRICT TELEMETRY & HANDOFF RULES]\n")
+                    append("1. Stay 100% in YOUR OWN character voice and perspective. Report ONLY verified facts from the live readout above (never invent services, temps, or ports; note that demo-headscale is checked read-only via passive TCP).\n")
+                    append("2. Keep your station check-in vivid, natural, and concise (2-4 sentences) so the multi-operative Roll Call flows briskly.\n")
+                    if (chain.isNotBlank()) {
+                        append("3. Roll Call Spotlight Order: Mimi -> ").append(chain)
+                            .append(". If another spotlighted operative after you hasn't spoken yet in this turn, invite them naturally and end with `[[HANDOFF:FirstName]]`.")
+                    }
+                } else {
+                    append("\n[OVERSEER MANDATE INSTRUCTIONS]\n")
+                    append("You are Hyouka Mio (O1-000), Overseer of CHIRASU. Deliver an authoritative, authentic Situation Report to Senpai.\n")
+                    append("1. Announce the grid status clearly (e.g. ").append(online).append('/').append(total).append(" green, or which specific nodes are dark or need SSH keys).\n")
+                    append("2. Highlight any warnings (disks above 85%, high CPU loads, offline nodes, or SSH auth issues).\n")
+                    append("3. Mention resident operatives naturally where appropriate (e.g. Shiori, Astrae, Mitsu, Goro, Kokoro) without reciting the full roster.\n")
+                    append("4. An interactive Constellation SitRep HUD card renders directly below your reply, so summarise your insights rather than reading every number.")
+                }
             }
         }
 

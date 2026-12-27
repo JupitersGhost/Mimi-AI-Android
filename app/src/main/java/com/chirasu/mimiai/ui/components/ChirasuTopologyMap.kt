@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.chirasu.mimiai.data.ChirasuCardDeck
 import com.chirasu.mimiai.data.FleetNode
 import com.chirasu.mimiai.data.ResidentRegistry
 import com.chirasu.mimiai.network.PingResult
@@ -87,6 +88,7 @@ fun ChirasuTopologyMapCard(
     quarantinedHosts: Set<String>,
     sseConnected: Boolean,
     onOpenDirectOperativeChat: (String, String) -> Unit, // (hostname, residentName)
+    onSummonToBridge: ((String, String) -> Unit)? = null, // (hostname, residentName)
     onOpenTerminalSftp: (FleetNode, Int) -> Unit,
     onWakeNode: (String) -> Unit,
     onToggleQuarantine: (String, Boolean) -> Unit,
@@ -290,9 +292,32 @@ fun ChirasuTopologyMapCard(
                     linuxNodes.firstOrNull { it.hostname == sel.hostname }
                         ?: FleetNode(sel.hostname, sel.ip, "Workstation", listOf(sel.resident.substringBefore(" ")), "tessa")
                 }
-                val opProfile = remember(sel.hostname) {
-                    if (sel.hostname == "demo-gpu-02") ResidentRegistry.byNameOrAlias("tessa")
-                    else ResidentRegistry.ALL_RESIDENTS.firstOrNull { it.hostname == sel.hostname }
+                val hostResidents = remember(sel.hostname) {
+                    ChirasuCardDeck.residentsForHost(sel.hostname)
+                }
+                var selectedResidentId by remember(sel.hostname) {
+                    mutableStateOf(hostResidents.firstOrNull()?.id ?: sel.resident)
+                }
+                val opProfile = remember(sel.hostname, selectedResidentId, hostResidents) {
+                    hostResidents.firstOrNull { it.id == selectedResidentId }
+                        ?: ResidentRegistry.byNameOrAlias(selectedResidentId)
+                        ?: hostResidents.firstOrNull()
+                }
+                val activeAvatarRef = remember(sel.hostname, opProfile) {
+                    when (opProfile?.id) {
+                        "tessa" -> "res:tessa_avatar"
+                        "mimi" -> "res:mimi_avatar"
+                        "aoi" -> "res:aoi_avatar"
+                        "yui" -> "res:yui_secretary"
+                        null -> when (sel.hostname) {
+                            "demo-gpu-02" -> "res:tessa_avatar"
+                            "demo-handheld" -> "res:mimi_avatar"
+                            "demo-pi5" -> "res:aoi_avatar"
+                            "demo-gpu-win" -> "res:yui_secretary"
+                            else -> "roster:${sel.resident.lowercase()}"
+                        }
+                        else -> "roster:${opProfile.id}"
+                    }
                 }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -302,13 +327,7 @@ fun ChirasuTopologyMapCard(
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CharacterAvatar(
-                                ref = when (sel.hostname) {
-                                    "demo-gpu-02" -> "res:tessa_avatar"
-                                    "demo-handheld" -> "res:mimi_avatar"
-                                    "demo-pi5" -> "res:aoi_avatar"
-                                    "demo-gpu-win" -> "res:yui_secretary"
-                                    else -> "resident:${opProfile?.id ?: sel.resident}"
-                                },
+                                ref = activeAvatarRef,
                                 size = 38.dp,
                             )
                             Spacer(Modifier.width(10.dp))
@@ -331,11 +350,45 @@ fun ChirasuTopologyMapCard(
                             }
                         }
 
+                        if (hostResidents.size > 1) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                hostResidents.forEach { res ->
+                                    val chosen = res.id == opProfile?.id
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (chosen) TopoCyan.copy(alpha = 0.22f)
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                        onClick = { selectedResidentId = res.id },
+                                    ) {
+                                        Text(
+                                            "${res.name} (${res.designation})",
+                                            fontSize = 11.sp,
+                                            fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (chosen) TopoCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        val targetToken = opProfile?.id ?: sel.resident
+                        val shortLabel = opProfile?.name ?: sel.resident.substringBefore(" ")
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Button(onClick = { onOpenDirectOperativeChat(sel.hostname, opProfile?.id ?: sel.resident) }) {
+                            Button(onClick = { onOpenDirectOperativeChat(sel.hostname, targetToken) }) {
                                 Icon(Icons.AutoMirrored.Rounded.Chat, null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Operative Thread", fontSize = 11.sp)
+                                Text("1:1 Tab ($shortLabel)", fontSize = 11.sp)
+                            }
+                            if (onSummonToBridge != null) {
+                                OutlinedButton(onClick = { onSummonToBridge(sel.hostname, targetToken) }) {
+                                    Icon(Icons.Rounded.Groups, null, modifier = Modifier.size(15.dp), tint = TopoCyan)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("✦ Bridge ($shortLabel)", fontSize = 11.sp)
+                                }
                             }
                             OutlinedButton(onClick = { onOpenTerminalSftp(fleetNode, 0) }) {
                                 Icon(Icons.Rounded.Terminal, null, modifier = Modifier.size(15.dp))

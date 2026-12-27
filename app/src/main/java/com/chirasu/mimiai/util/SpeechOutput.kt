@@ -48,6 +48,10 @@ object SpeechOutput {
     private var cachedGeminiApiKey = ""
     private var cachedGeminiVoiceName = "Aoede"
     private var cachedOnboardVoiceName: String? = null
+    private var isLanTtsEnabled = false
+    private var cachedLanTtsUrl = ""
+    private var cachedLanTtsModel = "kokoro"
+    private var usePerCharacterVoices = true
 
     private val _ready = MutableStateFlow(false)
     val ready: StateFlow<Boolean> = _ready
@@ -84,6 +88,18 @@ object SpeechOutput {
             }
             speechScope.launch {
                 com.chirasu.mimiai.AppGraph.preferences.onboardVoiceName.collect { cachedOnboardVoiceName = it }
+            }
+            speechScope.launch {
+                com.chirasu.mimiai.AppGraph.preferences.lanTtsEnabled.collect { isLanTtsEnabled = it }
+            }
+            speechScope.launch {
+                com.chirasu.mimiai.AppGraph.preferences.lanTtsUrl.collect { cachedLanTtsUrl = it }
+            }
+            speechScope.launch {
+                com.chirasu.mimiai.AppGraph.preferences.lanTtsModel.collect { cachedLanTtsModel = it }
+            }
+            speechScope.launch {
+                com.chirasu.mimiai.AppGraph.preferences.perCharacterVoices.collect { usePerCharacterVoices = it }
             }
         }
 
@@ -229,15 +245,52 @@ object SpeechOutput {
         else -> "Standard quality"
     }
 
-    private fun applyVoice(t: TextToSpeech, voiceName: String?) {
-        val target = voiceName?.takeIf { it.isNotBlank() } ?: cachedOnboardVoiceName
-        if (target.isNullOrBlank()) {
-            runCatching { t.defaultVoice?.let { t.voice = it } }
-            return
+    private fun isMaleVoice(v: Voice): Boolean {
+        val lower = v.name.lowercase()
+        val feats = v.features.orEmpty()
+        if (feats.any { it.contains("gender=female", ignoreCase = true) } || lower.contains("female")) return false
+        return feats.any { it.contains("gender=male", ignoreCase = true) } ||
+            lower.contains("#male") || lower.contains("_male") || lower.contains("-male") ||
+            lower.endsWith("m-local") || lower.contains("-iom-") || lower.contains("-iog-") || lower.contains("-tpd-")
+    }
+
+    private fun applyVoice(t: TextToSpeech, voiceName: String?, profile: CharacterVoiceProfile? = null) {
+        val explicit = voiceName?.takeIf { it.isNotBlank() }
+        if (!explicit.isNullOrBlank()) {
+            val match = runCatching { t.voices?.firstOrNull { it.name == explicit } }.getOrNull()
+            if (match != null) {
+                runCatching { t.voice = match }
+                return
+            }
         }
-        val match = runCatching { t.voices?.firstOrNull { it.name == target } }.getOrNull()
-        if (match != null) runCatching { t.voice = match }
-        else runCatching { t.defaultVoice?.let { t.voice = it } }
+        if (profile != null && usePerCharacterVoices) {
+            val installed = runCatching {
+                t.voices.orEmpty()
+                    .filter { !it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+                    .filter { it.locale.language == Locale.getDefault().language }
+                    .sortedWith(compareBy({ -it.quality }, { it.isNetworkConnectionRequired }, { it.name }))
+            }.getOrDefault(emptyList())
+
+            if (installed.isNotEmpty()) {
+                val genderMatched = installed.filter { isMaleVoice(it) == profile.preferMale }
+                    .ifEmpty { installed }
+                val countryMatched = genderMatched.filter {
+                    it.locale.country.equals(profile.preferredCountry, ignoreCase = true)
+                }.ifEmpty { genderMatched }
+                val chosen = countryMatched[profile.voicePoolSlot.mod(countryMatched.size)]
+                runCatching { t.voice = chosen }
+                return
+            }
+        }
+        val fallbackTarget = cachedOnboardVoiceName
+        if (!fallbackTarget.isNullOrBlank()) {
+            val match = runCatching { t.voices?.firstOrNull { it.name == fallbackTarget } }.getOrNull()
+            if (match != null) {
+                runCatching { t.voice = match }
+                return
+            }
+        }
+        runCatching { t.defaultVoice?.let { t.voice = it } }
     }
 
     /**
@@ -301,15 +354,26 @@ object SpeechOutput {
         flush: Boolean,
         pitch: Float = 1.0f,
         speechRate: Float = 1.0f,
+        characterId: String? = null,
     ): Boolean {
         val clean = text.trim()
         if (clean.isBlank()) return false
 
+        val profile = if (usePerCharacterVoices && !characterId.isNullOrBlank()) {
+            CharacterVoiceRegistry.profileFor(characterId)
+        } else null
+        val effPitch = if (pitch == 1.0f && profile != null) profile.pitch else pitch
+        val effRate = if (speechRate == 1.0f && profile != null) profile.speechRate else speechRate
+
         val app = appContext
-        if (app != null && isGeminiVoiceEnabled && cachedGeminiApiKey.isNotBlank()) {
+        val wantLanTts = app != null && isLanTtsEnabled && cachedLanTtsUrl.isNotBlank()
+        val wantGeminiTts = app != null && isGeminiVoiceEnabled && cachedGeminiApiKey.isNotBlank()
+
+        if (wantLanTts || wantGeminiTts) {
             if (flush) {
                 activeSpeechJob?.cancel()
                 activeSpeechJob = null
+                com.chirasu.mimiai.network.LanNeuralTtsClient.stop()
                 com.chirasu.mimiai.network.GeminiVoiceClient.stop()
                 runCatching { tts?.stop() }
                 activeUtterances.clear()
@@ -318,35 +382,53 @@ object SpeechOutput {
             val prevJob = if (!flush) activeSpeechJob else null
             activeSpeechJob = speechScope.launch {
                 try {
-                    // Await previous chunk if sequentially queued
                     prevJob?.join()
                     if (!isActive) return@launch
 
                     requestFocus()
                     _speakingMessageId.value = messageId
 
-                    val wavBytes = com.chirasu.mimiai.network.GeminiVoiceClient.synthesize(
-                        text = clean,
-                        apiKey = cachedGeminiApiKey,
-                        voiceName = cachedGeminiVoiceName,
-                    )
+                    var playedRemote = false
 
-                    if (!isActive) return@launch
-
-                    if (wavBytes != null) {
-                        com.chirasu.mimiai.network.GeminiVoiceClient.playAudio(app, wavBytes)
-                    } else {
-                        // Network/API synthesis failed (e.g. offline) -> seamlessly fall back to on-device TTS only if still active
-                        if (isActive) {
-                            speakOnDevice(clean, voiceName, messageId, flush = false, pitch, speechRate)
+                    // Tier 1: Self-hosted Tailnet / LAN Neural TTS (Kokoro-82M / Piper / Speaches)
+                    if (wantLanTts) {
+                        val lanVoice = voiceName?.takeIf { it.isNotBlank() && !it.contains("-language") && !it.contains("-x-") }
+                            ?: profile?.lanVoice
+                            ?: "af_heart"
+                        val blob = com.chirasu.mimiai.network.LanNeuralTtsClient.synthesize(
+                            baseUrl = cachedLanTtsUrl,
+                            text = clean,
+                            voice = lanVoice,
+                            model = cachedLanTtsModel,
+                            speed = effRate,
+                        )
+                        if (isActive && blob != null) {
+                            playedRemote = com.chirasu.mimiai.network.LanNeuralTtsClient.playAudio(app!!, blob)
                         }
                     }
+
+                    // Tier 2: Optional Gemini Cloud Neural TTS (with per-character voice selection)
+                    if (!playedRemote && wantGeminiTts && isActive) {
+                        val gemVoice = profile?.geminiVoice ?: cachedGeminiVoiceName
+                        val wavBytes = com.chirasu.mimiai.network.GeminiVoiceClient.synthesize(
+                            text = clean,
+                            apiKey = cachedGeminiApiKey,
+                            voiceName = gemVoice,
+                        )
+                        if (isActive && wavBytes != null) {
+                            playedRemote = com.chirasu.mimiai.network.GeminiVoiceClient.playAudio(app!!, wavBytes)
+                        }
+                    }
+
+                    // Tier 3: Seamless offline fallback to On-Device Android Neural TTS
+                    if (!playedRemote && isActive) {
+                        speakOnDevice(clean, voiceName, messageId, flush = false, effPitch, effRate, profile)
+                    }
                 } catch (ce: CancellationException) {
-                    // User explicitly stopped or cancelled speech. Do NOT fall back to on-device TTS!
                     throw ce
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     if (isActive) {
-                        speakOnDevice(clean, voiceName, messageId, flush = false, pitch, speechRate)
+                        speakOnDevice(clean, voiceName, messageId, flush = false, effPitch, effRate, profile)
                     }
                 } finally {
                     if (activeSpeechJob === coroutineContext[Job]) {
@@ -364,7 +446,7 @@ object SpeechOutput {
         // On-device default TTS path
         activeSpeechJob?.cancel()
         activeSpeechJob = null
-        return speakOnDevice(clean, voiceName, messageId, flush, pitch, speechRate)
+        return speakOnDevice(clean, voiceName, messageId, flush, effPitch, effRate, profile)
     }
 
     fun speakOnDevice(
@@ -374,11 +456,12 @@ object SpeechOutput {
         flush: Boolean,
         pitch: Float = 1.0f,
         speechRate: Float = 1.0f,
+        profile: CharacterVoiceProfile? = null,
     ): Boolean {
         val t = tts ?: return false
         if (!_ready.value) return false
 
-        applyVoice(t, voiceName)
+        applyVoice(t, voiceName, profile)
         runCatching { t.setPitch(pitch) }
         runCatching { t.setSpeechRate(speechRate) }
 
@@ -408,12 +491,14 @@ object SpeechOutput {
     }
 
     fun isPlaying(): Boolean =
+        com.chirasu.mimiai.network.LanNeuralTtsClient.isPlaying() ||
         com.chirasu.mimiai.network.GeminiVoiceClient.isPlaying() ||
         runCatching { tts?.isSpeaking == true }.getOrDefault(false)
 
     fun stop() {
         activeSpeechJob?.cancel()
         activeSpeechJob = null
+        com.chirasu.mimiai.network.LanNeuralTtsClient.stop()
         com.chirasu.mimiai.network.GeminiVoiceClient.stop()
         runCatching { tts?.stop() }
         activeUtterances.clear()

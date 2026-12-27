@@ -165,6 +165,74 @@ object ChirasuCardDeck {
     fun summonableOperatives(): List<ResidentProfile> =
         ResidentRegistry.ALL_RESIDENTS.filter { it.id !in setOf("mimi", "tessa", "aoi") }
 
+    /** Returns all canonical [ResidentProfile]s residing on [hostname] (supporting multi-resident boxes). */
+    fun residentsForHost(hostname: String): List<ResidentProfile> {
+        val norm = hostname.trim().lowercase(Locale.US)
+        return when (norm) {
+            "demo-gpu-02", "demo-axios" -> listOfNotNull(ResidentRegistry.byNameOrAlias("tessa"))
+            "demo-gpu-win", "demo-mobile-02" -> listOfNotNull(ResidentRegistry.byNameOrAlias("yui"))
+            "demo-handheld" -> listOfNotNull(ResidentRegistry.byNameOrAlias("mimi"))
+            else -> {
+                val direct = ResidentRegistry.ALL_RESIDENTS.filter {
+                    it.hostname.equals(norm, ignoreCase = true) && it.id != "spectre"
+                }
+                if (direct.isNotEmpty()) direct
+                else {
+                    val node = FleetRegistry.byHostname(norm)
+                    node?.residentPersonas?.mapNotNull { ResidentRegistry.byNameOrAlias(it) }.orEmpty()
+                }
+            }
+        }
+    }
+
+    /**
+     * Maps a Constellation [hostname] and/or [residentToken] to its canonical [CharacterEntity.id]
+     * (`character_mimi`, `character_tessa`, `character_yui`, `character_aoi`, or `chirasu_<id>`),
+     * seeding the rich Universe Roster card (or fallback operative card) into [db] if missing.
+     */
+    suspend fun resolveOrSeedResidentCharacterId(
+        context: android.content.Context?,
+        db: AppDatabase,
+        hostname: String,
+        residentToken: String,
+    ): String {
+        val cleanHost = hostname.trim().lowercase(Locale.US)
+        val cleanRes = residentToken.trim().lowercase(Locale.US)
+        val profile = ResidentRegistry.byNameOrAlias(cleanRes)
+            ?: residentsForHost(cleanHost).firstOrNull()
+
+        when (profile?.id ?: cleanRes) {
+            "mimi" -> return BuiltIns.CHARACTER_MIMI
+            "tessa" -> return BuiltIns.CHARACTER_TESSA
+            "yui" -> return BuiltIns.CHARACTER_YUI
+            "aoi" -> return BuiltIns.CHARACTER_AOI
+        }
+        when (cleanHost) {
+            "demo-handheld" -> if (profile == null) return BuiltIns.CHARACTER_MIMI
+            "demo-gpu-02", "demo-axios" -> if (profile == null) return BuiltIns.CHARACTER_TESSA
+            "demo-gpu-win", "demo-mobile-02" -> if (profile == null) return BuiltIns.CHARACTER_YUI
+            "demo-pi5" -> if (profile == null) return BuiltIns.CHARACTER_AOI
+        }
+
+        val targetKey = profile?.id ?: cleanRes.removePrefix("chirasu_")
+        val entityId = "chirasu_$targetKey"
+        if (db.characterDao().getById(entityId) != null) return entityId
+
+        val rosterMatch = context?.let { ctx ->
+            loadUniverseRoster(ctx).firstOrNull { it.id.equals(targetKey, ignoreCase = true) }
+        }
+        if (rosterMatch != null) {
+            db.characterDao().upsert(materializeRosterCard(rosterMatch, BuiltIns.ROUTE_W5500_RX470))
+            return rosterMatch.characterEntityId
+        }
+        if (profile != null) {
+            val mat = materializeOperative(profile, BuiltIns.ROUTE_W5500_RX470)
+            db.characterDao().upsert(mat)
+            return mat.id
+        }
+        return BuiltIns.CHARACTER_MIMI
+    }
+
     /**
      * Converts a canonical [ResidentProfile] into a persistent [CharacterEntity] backed by
      * `W5500 + RX 470 (16GB)` (Qwen 3.6 32B) by default so Qwen 3.6 can embody any CHIRASU card.

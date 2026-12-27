@@ -39,6 +39,10 @@ class AppPreferences(private val context: Context) {
         val geminiApiKey = stringPreferencesKey("gemini_api_key")
         val geminiVoiceName = stringPreferencesKey("gemini_voice_name")
         val onboardVoiceName = stringPreferencesKey("onboard_voice_name")
+        val lanTtsEnabled = booleanPreferencesKey("lan_tts_enabled")
+        val lanTtsUrl = stringPreferencesKey("lan_tts_url")
+        val lanTtsModel = stringPreferencesKey("lan_tts_model")
+        val perCharacterVoices = booleanPreferencesKey("per_character_voices")
         val fleetSshUser = stringPreferencesKey("fleet_ssh_user")
         val fleetSshPassword = stringPreferencesKey("fleet_ssh_password")
         val fleetSshKey = stringPreferencesKey("fleet_ssh_key")
@@ -131,6 +135,10 @@ class AppPreferences(private val context: Context) {
     val geminiApiKey: Flow<String> = context.dataStore.data.map { it[Keys.geminiApiKey] ?: "" }
     val geminiVoiceName: Flow<String> = context.dataStore.data.map { it[Keys.geminiVoiceName] ?: "Aoede" }
     val onboardVoiceName: Flow<String?> = context.dataStore.data.map { it[Keys.onboardVoiceName]?.takeIf { s -> s.isNotBlank() } }
+    val lanTtsEnabled: Flow<Boolean> = context.dataStore.data.map { it[Keys.lanTtsEnabled] ?: false }
+    val lanTtsUrl: Flow<String> = context.dataStore.data.map { it[Keys.lanTtsUrl] ?: "" }
+    val lanTtsModel: Flow<String> = context.dataStore.data.map { it[Keys.lanTtsModel]?.takeIf { m -> m.isNotBlank() } ?: "kokoro" }
+    val perCharacterVoices: Flow<Boolean> = context.dataStore.data.map { it[Keys.perCharacterVoices] ?: true }
     val fleetSshUser: Flow<String> = context.dataStore.data.map { it[Keys.fleetSshUser] ?: "meshadmin" }
     /** Decrypted on read; stored AES-GCM encrypted with an Android Keystore key. */
     val fleetSshPassword: Flow<String> = context.dataStore.data.map {
@@ -163,6 +171,10 @@ class AppPreferences(private val context: Context) {
     suspend fun setGeminiApiKey(key: String) = context.dataStore.edit { it[Keys.geminiApiKey] = key.trim() }
     suspend fun setGeminiVoiceName(name: String) = context.dataStore.edit { it[Keys.geminiVoiceName] = name.trim() }
     suspend fun setOnboardVoiceName(name: String?) = context.dataStore.edit { it[Keys.onboardVoiceName] = name.orEmpty() }
+    suspend fun setLanTtsEnabled(enabled: Boolean) = context.dataStore.edit { it[Keys.lanTtsEnabled] = enabled }
+    suspend fun setLanTtsUrl(url: String) = context.dataStore.edit { it[Keys.lanTtsUrl] = url.trim() }
+    suspend fun setLanTtsModel(model: String) = context.dataStore.edit { it[Keys.lanTtsModel] = model.trim().ifBlank { "kokoro" } }
+    suspend fun setPerCharacterVoices(enabled: Boolean) = context.dataStore.edit { it[Keys.perCharacterVoices] = enabled }
     suspend fun setFleetSshUser(u: String) = context.dataStore.edit { it[Keys.fleetSshUser] = u.trim() }
     suspend fun setFleetSshPassword(p: String) = context.dataStore.edit {
         it[Keys.fleetSshPassword] = com.chirasu.mimiai.util.SecretBox.encrypt(p)

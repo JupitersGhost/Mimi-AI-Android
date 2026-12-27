@@ -77,6 +77,73 @@ class ChatRepository(
         return assistantId
     }
 
+    /**
+     * Launches a 1-tap Overseer Bridge Roll Call:
+     * Ensures spotlighted operatives are present on the Bridge, ensures banterLimit covers the chain,
+     * inserts the clean user request + pre-resolved `role = "fleet"` HUD telemetry card, and starts
+     * Mimi (`O1-000`) at the helm so she summarizes the mesh and hands the mic down the chain.
+     */
+    suspend fun launchBridgeRollCall(
+        conversationId: String,
+        prepared: com.chirasu.mimiai.network.OverseerRollCallEngine.PreparedRollCall,
+    ): Long? {
+        val conversation = db.conversationDao().getById(conversationId) ?: return null
+        if (!conversation.isBridgeRoom) return null
+        val now = System.currentTimeMillis()
+
+        val participants = com.chirasu.mimiai.network.OverseerBridgeEngine.parseParticipantIds(
+            conversation.participantIds,
+            conversation.characterId,
+        ).toMutableList()
+        var rosterChanged = false
+        prepared.spotlightCharacterIds.forEach { cid ->
+            if (cid !in participants) {
+                participants.add(cid)
+                rosterChanged = true
+            }
+        }
+        if (rosterChanged) {
+            db.conversationDao().setParticipantIds(conversationId, participants.joinToString(","), now)
+        }
+        val neededBanter = prepared.spotlightCharacterIds.size.coerceIn(1, com.chirasu.mimiai.network.OverseerBridgeEngine.MAX_BANTER_LIMIT)
+        if (conversation.banterLimit < neededBanter) {
+            db.conversationDao().setBanterLimit(conversationId, neededBanter, now)
+        }
+
+        val userId = db.messageDao().insert(
+            MessageEntity(
+                conversationId = conversationId,
+                role = "user",
+                content = prepared.visibleUserPrompt,
+                createdAt = now,
+                modeId = conversation.currentModeId,
+            )
+        )
+        db.messageDao().insert(
+            MessageEntity(
+                conversationId = conversationId,
+                role = "fleet",
+                content = prepared.fleetSitrepJson,
+                createdAt = now + 1,
+            )
+        )
+        val assistantId = db.messageDao().insert(
+            MessageEntity(
+                conversationId = conversationId,
+                role = "assistant",
+                content = "",
+                createdAt = now + 2,
+                modeId = conversation.currentModeId,
+                isStreaming = true,
+                speakerCharacterId = conversation.characterId, // Mimi (O1-000) opens the Roll Call
+            )
+        )
+        db.conversationDao().touch(conversationId, now + 2)
+        preferences.setLastConversation(conversationId)
+        startGeneration(conversationId, userId, assistantId)
+        return assistantId
+    }
+
     suspend fun createConversation(characterId: String): ConversationEntity {
         val modes = db.characterDao().getModes(characterId)
         val defaultMode = modes.firstOrNull()?.id

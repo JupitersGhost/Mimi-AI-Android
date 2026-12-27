@@ -129,6 +129,47 @@ fun ConstellationScreen(nav: NavHostController) {
         }
     }
 
+    fun openResidentPersonalTab(hostname: String, residentToken: String) {
+        scope.launch {
+            val repo = ChatRepository(context, AppGraph.db, AppGraph.preferences)
+            val charId = ChirasuCardDeck.resolveOrSeedResidentCharacterId(
+                context = context,
+                db = AppGraph.db,
+                hostname = hostname,
+                residentToken = residentToken,
+            )
+            AppGraph.preferences.setSelectedCharacter(charId)
+            val conv = repo.latestOrCreate(charId)
+            nav.navigate(Destinations.chat(conv.id)) { launchSingleTop = true }
+        }
+    }
+
+    fun summonResidentToOverseerBridge(hostname: String, residentToken: String) {
+        scope.launch {
+            val repo = ChatRepository(context, AppGraph.db, AppGraph.preferences)
+            val charId = ChirasuCardDeck.resolveOrSeedResidentCharacterId(
+                context = context,
+                db = AppGraph.db,
+                hostname = hostname,
+                residentToken = residentToken,
+            )
+            val bridge = repo.getOrCreateBridgeRoom()
+            val participants = com.chirasu.mimiai.network.OverseerBridgeEngine.parseParticipantIds(
+                bridge.participantIds,
+                bridge.characterId,
+            ).toMutableList()
+            val now = System.currentTimeMillis()
+            if (charId !in participants) {
+                participants.add(charId)
+                AppGraph.db.conversationDao().setParticipantIds(bridge.id, participants.joinToString(","), now)
+            }
+            if (bridge.banterLimit < 1) {
+                AppGraph.db.conversationDao().setBanterLimit(bridge.id, 2, now)
+            }
+            nav.navigate(Destinations.chat(bridge.id)) { launchSingleTop = true }
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -180,29 +221,10 @@ fun ConstellationScreen(nav: NavHostController) {
                     quarantinedHosts = quarantinedSet,
                     sseConnected = sseConnected,
                     onOpenDirectOperativeChat = { hostname, residentToken ->
-                        scope.launch {
-                            val repo = ChatRepository(context, AppGraph.db, AppGraph.preferences)
-                            val charId = when (hostname) {
-                                "demo-handheld" -> BuiltIns.CHARACTER_MIMI
-                                "demo-gpu-02" -> BuiltIns.CHARACTER_TESSA
-                                "demo-gpu-win" -> BuiltIns.CHARACTER_YUI
-                                "demo-pi5" -> BuiltIns.CHARACTER_AOI
-                                else -> {
-                                    val profile = ResidentRegistry.byNameOrAlias(residentToken)
-                                        ?: ResidentRegistry.ALL_RESIDENTS.firstOrNull { it.hostname == hostname }
-                                    if (profile != null) {
-                                        val mat = ChirasuCardDeck.materializeOperative(profile, BuiltIns.ROUTE_W5500_RX470)
-                                        if (AppGraph.db.characterDao().getById(mat.id) == null) {
-                                            AppGraph.db.characterDao().upsert(mat)
-                                        }
-                                        mat.id
-                                    } else BuiltIns.CHARACTER_MIMI
-                                }
-                            }
-                            AppGraph.preferences.setSelectedCharacter(charId)
-                            val conv = repo.latestOrCreate(charId)
-                            nav.navigate(Destinations.chat(conv.id))
-                        }
+                        openResidentPersonalTab(hostname, residentToken)
+                    },
+                    onSummonToBridge = { hostname, residentToken ->
+                        summonResidentToOverseerBridge(hostname, residentToken)
                     },
                     onOpenTerminalSftp = { targetNode, tab ->
                         terminalDialogNode = targetNode to tab
@@ -320,6 +342,12 @@ fun ConstellationScreen(nav: NavHostController) {
                     onRequestUpdateSweep = { dispatchToMimiCommand("/updates all") },
                     onAskResident = { node, resident ->
                         dispatchToMimiCommand("Mimi, ask $resident to check on ${node.hostname} and its health")
+                    },
+                    onOpenResidentTab = { node, resident ->
+                        openResidentPersonalTab(node.hostname, resident)
+                    },
+                    onSummonResidentToBridge = { node, resident ->
+                        summonResidentToOverseerBridge(node.hostname, resident)
                     },
                     onOpenTerminalSftp = { targetNode, tab ->
                         terminalDialogNode = targetNode to tab

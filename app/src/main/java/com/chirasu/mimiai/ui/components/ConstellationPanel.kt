@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chirasu.mimiai.AppGraph
 import com.chirasu.mimiai.crypto.BiometricGate
+import com.chirasu.mimiai.data.ChirasuCardDeck
 import com.chirasu.mimiai.data.FleetNode
 import com.chirasu.mimiai.data.FleetRegistry
 import com.chirasu.mimiai.network.FleetCommandResult
@@ -134,6 +135,8 @@ fun ConstellationPanel(
     onRequestPqcAudit: (() -> Unit)? = null,
     onRequestUpdateSweep: (() -> Unit)? = null,
     onAskResident: ((FleetNode, String) -> Unit)? = null,
+    onOpenResidentTab: ((FleetNode, String) -> Unit)? = null,
+    onSummonResidentToBridge: ((FleetNode, String) -> Unit)? = null,
     onOpenTerminalSftp: ((FleetNode, Int) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -1234,7 +1237,9 @@ fun ConstellationPanel(
                                     }
                                 },
                                 onInspect = { cat -> runNodeInspect(node, cat) },
-                                onAskResident = onAskResident?.let { cb -> { cb(node, node.primaryResident) } },
+                                onAskResident = onAskResident?.let { cb -> { resToken -> cb(node, resToken) } },
+                                onOpenResidentTab = onOpenResidentTab?.let { cb -> { resToken -> cb(node, resToken) } },
+                                onSummonResidentToBridge = onSummonResidentToBridge?.let { cb -> { resToken -> cb(node, resToken) } },
                                 onRetryWithSudo = { prev, pw, grant, saveNode, saveFleet ->
                                     retryNodeControlWithSudo(node, prev, pw, grant, saveNode, saveFleet)
                                 },
@@ -2186,7 +2191,9 @@ private fun NodeActions(
     onShutdownNode: () -> Unit,
     onClearNodeVault: () -> Unit,
     onInspect: (InspectCategory) -> Unit,
-    onAskResident: (() -> Unit)? = null,
+    onAskResident: ((String) -> Unit)? = null,
+    onOpenResidentTab: ((String) -> Unit)? = null,
+    onSummonResidentToBridge: ((String) -> Unit)? = null,
     onRetryWithSudo: (FleetCommandResult, String, Boolean, Boolean, Boolean) -> Unit,
     onResetPin: () -> Unit,
     onRunCommand: (String) -> Unit,
@@ -2501,9 +2508,71 @@ private fun NodeActions(
             }
         }
 
+        val hostResidents = remember(node.hostname) { ChirasuCardDeck.residentsForHost(node.hostname) }
+        var pickedResidentId by remember(node.hostname) {
+            mutableStateOf(hostResidents.firstOrNull()?.id ?: node.primaryResident)
+        }
+        val activeResident = remember(node.hostname, pickedResidentId, hostResidents) {
+            hostResidents.firstOrNull { it.id == pickedResidentId } ?: hostResidents.firstOrNull()
+        }
+        val activeResToken = activeResident?.id ?: node.primaryResident
+        val activeResLabel = activeResident?.name ?: node.primaryResident
+
+        if (hostResidents.size > 1) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                hostResidents.forEach { r ->
+                    FilterChip(
+                        selected = r.id == activeResident?.id,
+                        onClick = { pickedResidentId = r.id },
+                        label = { Text("${r.name} (${r.designation})", style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+            }
+        }
+
+        if (onOpenResidentTab != null || onSummonResidentToBridge != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (onOpenResidentTab != null) {
+                    Button(
+                        onClick = { onOpenResidentTab(activeResToken) },
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = "💬 1:1 Tab ($activeResLabel)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                if (onSummonResidentToBridge != null) {
+                    OutlinedButton(
+                        onClick = { onSummonResidentToBridge(activeResToken) },
+                        enabled = !busy,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, AccentCyan.copy(alpha = 0.5f)),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = "✦ Bridge ($activeResLabel)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = AccentCyan,
+                        )
+                    }
+                }
+            }
+        }
+
         if (onAskResident != null) {
             OutlinedButton(
-                onClick = onAskResident,
+                onClick = { onAskResident(activeResLabel) },
                 enabled = !busy,
                 border = androidx.compose.foundation.BorderStroke(1.dp, AccentCyan.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
@@ -2511,7 +2580,7 @@ private fun NodeActions(
                 Icon(Icons.Rounded.Hub, null, tint = AccentCyan, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "Ask ${node.primaryResident} to Check ${node.hostname}",
+                    text = "Ask $activeResLabel to Check ${node.hostname}",
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,

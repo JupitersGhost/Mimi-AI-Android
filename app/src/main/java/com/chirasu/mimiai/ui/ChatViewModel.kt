@@ -24,12 +24,15 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModel(
     private val conversationId: String,
-    app: MimiAiApp,
+    private val app: MimiAiApp,
 ) : ViewModel() {
     private val repo = ChatRepository(app, AppGraph.db, AppGraph.preferences)
     private val conversationDao = AppGraph.db.conversationDao()
     private val characterDao = AppGraph.db.characterDao()
     private val routeDao = AppGraph.db.routeDao()
+
+    private val _rollCallSweeping = MutableStateFlow(false)
+    val rollCallSweeping: StateFlow<Boolean> = _rollCallSweeping
 
     val conversation: StateFlow<ConversationEntity?> = conversationDao.observeById(conversationId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -206,6 +209,33 @@ class ChatViewModel(
 
     fun nudgeBridgeSpeaker(speakerCharacterId: String) = viewModelScope.launch {
         repo.nudgeBridgeSpeaker(conversationId, speakerCharacterId)
+    }
+
+    /** 1-tap Overseer Bridge Roll Call: read-only mesh sweep + multi-operative check-in. */
+    fun triggerBridgeRollCall(onStatus: (String) -> Unit = {}) = viewModelScope.launch {
+        if (_rollCallSweeping.value) return@launch
+        val conv = conversationDao.getById(conversationId) ?: return@launch
+        if (!conv.isBridgeRoom) return@launch
+        _rollCallSweeping.value = true
+        try {
+            val presentIds = com.chirasu.mimiai.network.OverseerBridgeEngine.parseParticipantIds(
+                conv.participantIds,
+                conv.characterId,
+            )
+            val prepared = com.chirasu.mimiai.network.OverseerRollCallEngine.prepareLiveRollCall(
+                context = app,
+                presentCharacterIds = presentIds,
+            )
+            repo.launchBridgeRollCall(conversationId, prepared)
+            if (prepared.spotlightProfiles.isNotEmpty()) {
+                val names = prepared.spotlightProfiles.joinToString(" & ") { "${it.name} (${it.designation})" }
+                onStatus("Roll Call live — spotlighting $names")
+            }
+        } catch (e: Exception) {
+            onStatus("Roll Call sweep failed: ${e.message ?: "unknown error"}")
+        } finally {
+            _rollCallSweeping.value = false
+        }
     }
 
     fun rememberMessage(characterId: String, text: String, isShared: Boolean = false) = viewModelScope.launch {
